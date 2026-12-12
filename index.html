@@ -386,8 +386,8 @@ function defaultDB() {
     v: 1,
     shop: { name: 'SA Hair Patch & Salon', city: 'Gwalior' },
     staff: [
-      { id: 'st1', name: 'Aadil', patchPct: 10, salonPct: 10, sellPct: 10 },
-      { id: 'st2', name: 'Sohail', patchPct: 10, salonPct: 10, sellPct: 0 }
+      { id: 'st1', name: 'Aadil', patchPct: 10, salonPct: 10, sellPct: 10, role: 'owner' },
+      { id: 'st2', name: 'Sohail', patchPct: 10, salonPct: 10, sellPct: 0, role: 'staff' }
     ],
     services: [
       { id: 'sv1', name: 'Patch fitting', price: 1800, cat: 'patch', dueDays: 45 },
@@ -433,6 +433,12 @@ function load() {
     if (!db || !db.v) return null;
     var base = defaultDB();
     for (var k in base) { if (!(k in db)) db[k] = base[k]; }
+    if (db.staff) {
+      db.staff.forEach(function (x) { if (!x.role) x.role = (x.id === 'st1' ? 'owner' : 'staff'); });
+      if (!db.staff.filter(function (x) { return x.role === 'owner'; }).length && db.staff.length) {
+        db.staff[0].role = 'owner';
+      }
+    }
     return db;
   } catch (e) { return null; }
 }
@@ -479,6 +485,12 @@ function commissionOf(bill) {
     var pct = i.kind === 'product' ? (st.sellPct || 0) : (i.cat === 'patch' ? st.patchPct : st.salonPct);
     return i.price * i.qty * pct / 100;
   });
+}
+function ownerStaff() { return DB.staff.filter(function (x) { return x.role === 'owner'; })[0] || null; }
+function staffOnly() { return DB.staff.filter(function (x) { return x.role !== 'owner'; }); }
+function advOf(staffId) { return DB.advances.filter(function (a) { return a.staffId === staffId; }); }
+function monthAdv(staffId) {
+  return sumBy(advOf(staffId).filter(function (a) { return a.date >= monthStartISO(); }), function (a) { return a.amount; });
 }
 function servedName(b) {
   var n = staffName(b.servedBy);
@@ -1357,13 +1369,45 @@ function staffHTML() {
     '<button class="btn btn-sm btn-ghost-gold" style="margin-top:14px" data-act="count-cash">Enter cash count</button>' +
     '</div></div>';
 
+  var own = ownerStaff();
+  if (own) {
+    var ownBills = mb.filter(function (b) { return b.servedBy === own.id; });
+    var ownBilled = sumBy(ownBills, billTotal);
+    var ownComm = sumBy(ownBills, commissionOf);
+    var ownTaken = monthAdv(own.id);
+    var shopMonth = sumBy(mb, billTotal);
+    h += '<div class="sect"><span class="label">Owner &middot; you</span><span class="tiny muted">this month</span></div>';
+    h += '<div class="wrap"><div class="card accent">' +
+      '<div class="label">Shop billed</div><div class="big-num sm">' + money(shopMonth) + '</div>' +
+      '<div class="strip"><div><div class="k">Your visits</div><div class="v">' + ownBills.length + '</div></div>' +
+      '<div><div class="k">Your cut</div><div class="v">' + money(ownComm) + '</div></div>' +
+      '<div><div class="k">You took</div><div class="v">' + money(ownTaken) + '</div></div></div>' +
+      '<div class="tiny muted" style="margin-top:12px">' + (ownBills.length ? 'You served ' + ownBills.length + ' visits worth ' + money(ownBilled) + '. ' : '') +
+      'Your cut and what you take stay out of staff commission and salary.</div>' +
+      '<button class="btn btn-sm btn-ghost-gold" style="margin-top:12px" data-act="owner-draw">+ Money you took</button>' +
+      '</div></div>';
+    var ownAdv = advOf(own.id).slice().sort(function (a, b) { return a.ts < b.ts ? 1 : -1; });
+    if (ownAdv.length) {
+      h += '<div class="sect"><span class="label">Your drawings</span><span class="tiny muted">' + ownAdv.length + (ownAdv.length === 1 ? ' entry' : ' entries') + '</span></div>';
+      h += '<div class="wrap"><div class="list">';
+      ownAdv.forEach(function (a) {
+        h += '<button class="row" data-act="edit-advance" data-id="' + a.id + '">' +
+          '<span class="row-main"><span class="row-name" style="font-size:15px">' + esc(a.kind) + '</span>' +
+          '<span class="row-sub">' + fmtD3(a.date) + (a.note ? ' &middot; ' + esc(a.note) : '') + ' &middot; tap to edit</span></span>' +
+          '<span class="row-right"><span class="row-amt">' + money(a.amount) + '</span></span></button>';
+      });
+      h += '</div></div>';
+    }
+  }
+
   h += '<div class="sect"><span class="label">Present today</span><span class="tiny muted">' + tb.length + ' visits today</span></div>';
   h += '<div class="wrap"><div class="list">';
   DB.staff.forEach(function (s) {
     var st = attToday(s.id);
     h += '<button class="row" data-act="att" data-id="' + s.id + '">' +
       '<span class="av">' + initials(s.name) + '</span>' +
-      '<span class="row-main"><span class="row-name">' + esc(s.name) + '</span>' +
+      '<span class="row-main"><span class="row-name">' + esc(s.name) +
+      (s.role === 'owner' ? ' <span class="badge" style="font-size:10px;padding:3px 8px;margin-left:6px">Owner</span>' : '') + '</span>' +
       '<span class="row-sub">' + (st === 'present' ? 'Present &middot; tap for leave' : 'On leave &middot; tap for present') + '</span></span>' +
       '<span class="row-right"><span class="badge ' + (st === 'present' ? 'green' : 'plain') + '">' + (st === 'present' ? 'Present' : 'Leave') + '</span></span></button>';
   });
@@ -1372,7 +1416,9 @@ function staffHTML() {
   h += '<div class="sect"><span class="label">Commission &middot; ' + MONTHS[new Date().getMonth()] + '</span>' +
     '<span class="tiny muted">this month</span></div>';
   h += '<div class="wrap"><div class="list">';
-  DB.staff.forEach(function (s) {
+  var so = staffOnly();
+  if (!so.length) h += '<div class="empty">No staff yet. Tap + Add staff.</div>';
+  so.forEach(function (s) {
     var mine = mb.filter(function (b) { return b.servedBy === s.id; });
     var comm = sumBy(mine, commissionOf);
     var rule = [];
@@ -1391,15 +1437,18 @@ function staffHTML() {
   });
   h += '</div></div>';
 
-  var adv = DB.advances.slice().sort(function (a, b) { return a.ts < b.ts ? 1 : -1; }).slice(0, 4);
+  var soIds = so.map(function (x) { return x.id; });
+  var adv = DB.advances.filter(function (a) { return soIds.indexOf(a.staffId) >= 0; })
+    .sort(function (a, b) { return a.ts < b.ts ? 1 : -1; }).slice(0, 6);
   h += '<div class="sect"><span class="label">Salary &amp; advance</span>' +
     '<button class="link-gold" data-act="add-advance">+ Add</button></div>';
   h += '<div class="wrap"><div class="list">';
   if (!adv.length) h += '<div class="empty">No salary or advance entries yet.</div>';
   adv.forEach(function (a) {
-    h += '<div class="row"><span class="row-main"><span class="row-name" style="font-size:15px">' + esc(staffName(a.staffId)) + ' &middot; ' + esc(a.kind) + '</span>' +
-      '<span class="row-sub">' + fmtD3(a.date) + (a.note ? ' &middot; ' + esc(a.note) : '') + '</span></span>' +
-      '<span class="row-right"><span class="row-amt">' + money(a.amount) + '</span></span></div>';
+    h += '<button class="row" data-act="edit-advance" data-id="' + a.id + '">' +
+      '<span class="row-main"><span class="row-name" style="font-size:15px">' + esc(staffName(a.staffId)) + ' &middot; ' + esc(a.kind) + '</span>' +
+      '<span class="row-sub">' + fmtD3(a.date) + (a.note ? ' &middot; ' + esc(a.note) : '') + ' &middot; tap to edit</span></span>' +
+      '<span class="row-right"><span class="row-amt">' + money(a.amount) + '</span></span></button>';
   });
   h += '</div></div><div style="height:20px"></div>';
   return h;
@@ -1686,13 +1735,21 @@ function sheetProduct(pid) {
     (pid ? '<div class="spacer"></div><button class="btn btn-full" style="color:var(--red);border-color:rgba(168,69,42,.35)" data-act="del-product" data-id="' + p.id + '">Delete item</button>' : '') +
     '<div class="spacer"></div><button class="btn btn-full" data-act="close-sheet">Cancel</button>');
 }
-function sheetAdvance() {
-  openSheet('<div class="sheet-title">Salary / advance</div>' +
-    '<div class="field"><label>Staff</label><select id="ad-staff">' + DB.staff.map(function (s) { return '<option value="' + s.id + '">' + esc(s.name) + '</option>'; }).join('') + '</select></div>' +
-    '<div class="field"><label>Amount</label><input id="ad-amt" inputmode="numeric" placeholder="0"></div>' +
-    '<div class="field"><label>Type</label><select id="ad-kind"><option value="Advance">Advance</option><option value="Salary">Salary</option></select></div>' +
-    '<div class="field"><label>Note (optional)</label><input id="ad-note" placeholder="e.g. 12 April"></div>' +
-    '<button class="btn btn-gold btn-full" data-act="save-advance">Save entry</button>' +
+function sheetAdvance(advId, presetStaffId) {
+  var a = advId ? DB.advances.filter(function (x) { return x.id === advId; })[0] : null;
+  var who = a ? a.staffId : (presetStaffId || (staffOnly()[0] || DB.staff[0] || {}).id);
+  openSheet('<div class="sheet-title">' + (a ? 'Edit entry' : 'Salary / advance') + '</div>' +
+    '<div class="field"><label>Staff</label><select id="ad-staff">' + DB.staff.map(function (s) {
+      return '<option value="' + s.id + '"' + (s.id === who ? ' selected' : '') + '>' + esc(s.name) + (s.role === 'owner' ? ' (owner)' : '') + '</option>';
+    }).join('') + '</select></div>' +
+    '<div class="field"><label>Amount</label><input id="ad-amt" inputmode="numeric" placeholder="0" value="' + (a ? a.amount : '') + '"></div>' +
+    '<div class="field"><label>Type</label><select id="ad-kind">' +
+      ['Advance', 'Salary', 'Drawing'].map(function (k) { return '<option value="' + k + '"' + (a && a.kind === k ? ' selected' : '') + '>' + k + '</option>'; }).join('') +
+    '</select></div>' +
+    '<div class="field"><label>Date</label><input id="ad-date" type="date" value="' + (a ? a.date : todayISO()) + '"></div>' +
+    '<div class="field"><label>Note (optional)</label><input id="ad-note" placeholder="e.g. 12 April" value="' + (a ? esc(a.note || '') : '') + '"></div>' +
+    '<button class="btn btn-gold btn-full" data-act="save-advance" data-id="' + (a ? a.id : '') + '">' + (a ? 'Save changes' : 'Save entry') + '</button>' +
+    (a ? '<div class="spacer"></div><button class="btn btn-full" style="color:var(--red);border-color:rgba(168,69,42,.35)" data-act="del-advance" data-id="' + a.id + '">Delete entry</button>' : '') +
     '<div class="spacer"></div><button class="btn btn-full" data-act="close-sheet">Cancel</button>');
 }
 function sheetStaff(staffId) {
@@ -1702,6 +1759,10 @@ function sheetStaff(staffId) {
     '<div class="field"><label>Patch %</label><input id="sf-patch" inputmode="numeric" value="' + s.patchPct + '"></div>' +
     '<div class="field"><label>Salon %</label><input id="sf-salon" inputmode="numeric" value="' + s.salonPct + '"></div>' +
     '<div class="field"><label>Product sell %</label><input id="sf-sell" inputmode="numeric" value="' + s.sellPct + '"></div>' +
+    '<div class="field"><label>Role</label><select id="sf-role">' +
+      '<option value="staff"' + (s.role === 'owner' ? '' : ' selected') + '>Staff</option>' +
+      '<option value="owner"' + (s.role === 'owner' ? ' selected' : '') + '>Owner (me)</option>' +
+    '</select></div>' +
     '<button class="btn btn-gold btn-full" data-act="save-staff" data-id="' + s.id + '">Save</button>' +
     (staffId ? '<div class="spacer"></div><button class="btn btn-full" data-act="del-staff" data-id="' + s.id + '" style="color:var(--red)">Delete staff</button>' : '') +
     '<div class="spacer"></div><button class="btn btn-full" data-act="close-sheet">Cancel</button>');
@@ -2036,11 +2097,40 @@ var ACTIONS = {
     save(); render();
   },
   'staff-detail': function (el) { sheetStaffDetail(el.dataset.id); },
-  'add-advance': function () { sheetAdvance(); },
-  'save-advance': function () {
+  'add-advance': function () { sheetAdvance(''); },
+  'owner-draw': function () { var o = ownerStaff(); sheetAdvance('', o ? o.id : ''); },
+  'edit-advance': function (el) { sheetAdvance(el.dataset.id); },
+  'del-advance': function (el) {
+    var a = DB.advances.filter(function (x) { return x.id === el.dataset.id; })[0];
+    if (!a) return;
+    askConfirm({
+      title: 'Delete ' + money(a.amount) + ' entry?',
+      body: staffName(a.staffId) + ' - ' + a.kind + ' on ' + fmtD3(a.date) + ' comes off their salary / advance total for the month. This cannot be undone.',
+      ok: 'Delete entry',
+      run: function () {
+        DB.advances = DB.advances.filter(function (x) { return x.id !== a.id; });
+        save(); render(); toast('Entry deleted');
+      }
+    });
+  },
+  'save-advance': function (el) {
     var amt = Number(($id('ad-amt').value || '').replace(/\D/g, ''));
     if (!amt) { toast('Enter an amount'); return; }
-    DB.advances.push({ id: uid('a'), staffId: $id('ad-staff').value, amount: amt, kind: $id('ad-kind').value, note: $id('ad-note').value || '', date: todayISO(), ts: new Date().toISOString() });
+    var data = {
+      staffId: $id('ad-staff').value,
+      amount: amt,
+      kind: $id('ad-kind').value,
+      note: $id('ad-note').value || '',
+      date: ($id('ad-date') && $id('ad-date').value) || todayISO()
+    };
+    if (el && el.dataset.id) {
+      var a = DB.advances.filter(function (x) { return x.id === el.dataset.id; })[0];
+      if (a) { for (var k in data) a[k] = data[k]; }
+      save(); closeSheet(); render(); toast('Entry updated');
+      return;
+    }
+    data.id = uid('a'); data.ts = new Date().toISOString();
+    DB.advances.push(data);
     save(); closeSheet(); render(); toast('Entry saved');
   },
   period: function (el) { UI.period = el.dataset.p; render(); },
@@ -2143,8 +2233,12 @@ var ACTIONS = {
       name: name,
       patchPct: Number($id('sf-patch').value) || 0,
       salonPct: Number($id('sf-salon').value) || 0,
-      sellPct: Number($id('sf-sell').value) || 0
+      sellPct: Number($id('sf-sell').value) || 0,
+      role: $id('sf-role') ? $id('sf-role').value : 'staff'
     };
+    if (obj.role === 'owner') {
+      DB.staff.forEach(function (x) { if (x.role === 'owner') x.role = 'staff'; });
+    }
     if (el.dataset.id) {
       var s = DB.staff.filter(function (x) { return x.id === el.dataset.id; })[0];
       for (var k in obj) s[k] = obj[k];
@@ -2293,4 +2387,4 @@ if ('serviceWorker' in navigator) {
 
 </script>
 </body>
-  </html>
+       </html>
