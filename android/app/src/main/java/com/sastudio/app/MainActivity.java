@@ -163,10 +163,21 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     public void onBackPressed() {
-        if (web != null && web.canGoBack()) {
-            web.goBack();
+        if (web == null) {
+            finish();
             return;
         }
-        super.onBackPressed();
+        // Let the web app decide: it closes a sheet, steps back one screen,
+        // and only reports "not handled" when it is already at the Home root.
+        web.evaluateJavascript(
+                "(function(){try{return (window.SAHandleBack&&window.SAHandleBack())?'1':'0'}catch(e){return '0'}})()",
+                new ValueCallback<String>() {
+                    @Override
+                    public void onReceiveValue(String value) {
+                        if (value == null || !value.contains("1")) {
+                            finish();
+                        }
+                    }
+                });
     }
 }
