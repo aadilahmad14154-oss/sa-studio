@@ -7,8 +7,25 @@ android {
         applicationId 'com.sastudio.app'
         minSdk 23
         targetSdk 34
-        versionCode 1
-        versionName '1.0'
+        versionCode (project.hasProperty('vc') ? project.property('vc').toInteger() : 1)
+        versionName '1.0.' + versionCode
+    }
+    signingConfigs {
+        fixed {
+            storeFile file('../keystore/sa-studio.jks')
+            storePassword 'sastudio2026'
+            keyAlias 'sastudio'
+            keyPassword 'sastudio2026'
+        }
+    }
+    buildTypes {
+        debug {
+            signingConfig signingConfigs.fixed
+        }
+        release {
+            signingConfig signingConfigs.fixed
+            minifyEnabled false
+        }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
