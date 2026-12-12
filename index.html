@@ -480,6 +480,11 @@ function commissionOf(bill) {
     return i.price * i.qty * pct / 100;
   });
 }
+function servedName(b) {
+  var n = staffName(b.servedBy);
+  if (n !== '-') return n;
+  return b.servedByName || 'Staff removed';
+}
 function staffName(id) {
   var s = DB.staff.filter(function (x) { return x.id === id; })[0];
   return s ? s.name : '-';
@@ -675,7 +680,7 @@ function homeHTML() {
     h += '<button class="row" data-act="openbill" data-id="' + b.id + '">' +
       '<span class="av">' + initials(c ? c.name : '?') + '</span>' +
       '<span class="row-main"><span class="row-name">' + esc(c ? c.name : 'Walk-in') + '</span>' +
-      '<span class="row-sub">' + esc(what) + ' &middot; ' + esc(staffName(b.servedBy)) + ' &middot; ' + esc(modeLabel(b.mode)) + '</span></span>' +
+      '<span class="row-sub">' + esc(what) + ' &middot; ' + esc(servedName(b)) + ' &middot; ' + esc(modeLabel(b.mode)) + '</span></span>' +
       '<span class="row-right"><span class="row-amt">' + money(billTotal(b)) + '</span></span></button>';
   });
   h += '</div></div>';
@@ -805,7 +810,7 @@ function customerHTML(id) {
       '<span style="min-width:52px"><span class="row-name" style="font-size:13px;color:var(--gold-2);display:block">' + fmtD(b.date) + '</span>' +
       '<span class="row-sub" style="font-size:11px">' + parseD(b.date).getFullYear() + '</span></span>' +
       '<span><span class="row-name">' + esc(first ? first.name : 'Bill') + '</span>' +
-      '<span class="row-sub">' + esc(rest || '') + (rest ? ' &middot; ' : '') + esc(staffName(b.servedBy)) + '</span></span></span>' +
+      '<span class="row-sub">' + esc(rest || '') + (rest ? ' &middot; ' : '') + esc(servedName(b)) + '</span></span></span>' +
       '<span class="row-right"><span class="row-amt">' + money(billTotal(b)) + '</span></span></button>';
   });
   h += '</div></div>';
@@ -1035,7 +1040,7 @@ function savedHTML(id) {
     '<div style="display:flex;align-items:center;gap:13px;margin-top:14px">' +
     '<span class="av">' + initials(c ? c.name : '?') + '</span>' +
     '<div style="flex:1"><div class="row-name">' + esc(c ? c.name : 'Walk-in') + '</div>' +
-    '<div class="row-sub">' + esc(c && c.phone ? c.phone : '') + ' &middot; ' + esc(staffName(b.servedBy)) + '</div></div>' +
+    '<div class="row-sub">' + esc(c && c.phone ? c.phone : '') + ' &middot; ' + esc(servedName(b)) + '</div></div>' +
     '<span class="badge">' + esc(modeLabel(b.mode)) + '</span></div>' +
     '<div style="border-top:1px solid rgba(233,196,106,.25);margin:14px 0 0;padding-top:6px">';
   b.items.forEach(function (i) {
@@ -1338,8 +1343,9 @@ function staffHTML() {
   var mb = billsBetween(mStart, t);
 
   var h = '<div class="page-hd"><div class="page-hd-row"><h1 class="page-title">Staff</h1>' +
-    '<button class="link-gold" data-act="go" data-route="report">Report</button></div>' +
-    '<div class="page-sub">' + DB.staff.length + ' staff &middot; ' + fmtD3(t) + '</div></div>';
+    '<button class="btn btn-gold btn-sm" data-act="add-staff">+ Add staff</button></div>' +
+    '<div class="page-sub">' + DB.staff.length + ' staff &middot; ' + fmtD3(t) +
+    ' &middot; <button class="link-gold" data-act="go" data-route="report">Report</button></div></div>';
 
   h += '<div class="wrap"><div class="card ' + (diff === 0 ? 'gold' : '') + '">' +
     '<div style="display:flex;align-items:center;gap:10px"><div class="label">Today\'s closing</div>' +
@@ -1373,11 +1379,15 @@ function staffHTML() {
     if (s.patchPct) rule.push('patch ' + s.patchPct + '%');
     if (s.salonPct) rule.push('salon ' + s.salonPct + '%');
     if (s.sellPct) rule.push('sell ' + s.sellPct + '%');
-    h += '<button class="row" data-act="staff-detail" data-id="' + s.id + '">' +
+    h += '<div class="row">' +
+      '<button class="row-main" style="text-align:left;display:flex;align-items:center;gap:13px" data-act="staff-detail" data-id="' + s.id + '">' +
       '<span class="av">' + initials(s.name) + '</span>' +
-      '<span class="row-main"><span class="row-name">' + esc(s.name) + '</span>' +
-      '<span class="row-sub">' + mine.length + ' visits &middot; ' + (rule.join(' + ') || 'no % set') + '</span></span>' +
-      '<span class="row-right"><span class="row-amt gold">' + money(comm) + '</span></span></button>';
+      '<span style="min-width:0;flex:1"><span class="row-name">' + esc(s.name) + '</span>' +
+      '<span class="row-sub">' + mine.length + ' visits &middot; ' + (rule.join(' + ') || 'no % set') + '</span></span></button>' +
+      '<span class="row-right" style="display:flex;align-items:center;gap:10px">' +
+      '<span class="row-amt gold">' + money(comm) + '</span>' +
+      '<button class="icon-btn" style="width:38px;height:38px;border-radius:12px" data-act="del-staff-confirm" data-id="' + s.id + '" aria-label="Delete ' + esc(s.name) + '">' + IC.trash + '</button>' +
+      '</span></div>';
   });
   h += '</div></div>';
 
@@ -1791,7 +1801,7 @@ function billText(b) {
   if (b.discount) lines.push('Discount - ' + money(b.discount));
   lines.push('', 'Total: ' + money(billTotal(b)));
   if (billDue(b)) lines.push('Payment due: ' + money(billDue(b)));
-  lines.push('', 'Served by: ' + staffName(b.servedBy));
+  lines.push('', 'Served by: ' + servedName(b));
   lines.push(DB.shop.name + ', ' + DB.shop.city);
   return lines.join('\n');
 }
@@ -2106,6 +2116,25 @@ var ACTIONS = {
     copyText(text, 'Reminder text copied');
   },
   'add-staff': function () { sheetStaff(''); },
+  'del-staff-confirm': function (el) {
+    var st = DB.staff.filter(function (x) { return x.id === el.dataset.id; })[0];
+    if (!st) return;
+    var mine = DB.bills.filter(function (b) { return b.servedBy === st.id; });
+    var comm = sumBy(mine.filter(function (b) { return b.date >= monthStartISO(); }), commissionOf);
+    askConfirm({
+      title: 'Delete ' + st.name + '?',
+      body: 'He comes off the staff list and the commission list. ' + mine.length + ' bill' + (mine.length === 1 ? '' : 's') +
+        ' already credited to him keep his name on them, so the history and totals do not change' +
+        (mine.length ? ' (' + money(comm) + ' commission this month is no longer counted as payable)' : '') +
+        '. This cannot be undone.',
+      ok: 'Delete staff',
+      run: function () {
+        DB.bills.forEach(function (b) { if (b.servedBy === st.id) b.servedByName = st.name; });
+        DB.staff = DB.staff.filter(function (x) { return x.id !== st.id; });
+        save(); render(); toast('Staff deleted');
+      }
+    });
+  },
   'edit-staff': function (el) { sheetStaff(el.dataset.id); },
   'save-staff': function (el) {
     var name = ($id('sf-name').value || '').trim();
@@ -2248,6 +2277,14 @@ if (!DB) { seedDemo(); }
 var qr = /[?&]route=([a-z-]+)/.exec(location.search);
 if (qr) { UI.route = qr[1]; }
 render();
+/* ---------------- android back button ---------------- */
+window.SAHandleBack = function () {
+  var sh = $id('sheet');
+  if (sh && !sh.hidden) { UI.confirm = null; closeSheet(); return true; }
+  if (UI.route !== 'home' || (HIST && HIST.length)) { goBack(); return true; }
+  return false;
+};
+
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', function () {
     navigator.serviceWorker.register('./sw.js').catch(function () {});
@@ -2256,4 +2293,4 @@ if ('serviceWorker' in navigator) {
 
 </script>
 </body>
-    </html>
+  </html>
