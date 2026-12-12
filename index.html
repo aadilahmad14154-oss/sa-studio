@@ -1519,7 +1519,7 @@ function reportHTML() {
     '<div class="tiny muted" style="margin-top:6px">Rent, stock, bills + staff salary</div></div>' +
     '<div class="card accent tint"><div class="label">Net earnings</div>' +
     '<div class="big-num sm" style="color:var(--green)">' + money(net) + '</div>' +
-    '<div class="tiny muted" style="margin-top:6px">After expenses - this is yours</div></div>' +
+    '<div class="tiny muted" style="margin-top:6px">After expenses - this is yours (money received)</div></div>' +
     '</div>';
   var ownRep = ownerStaff();
   if (ownRep) {
@@ -1647,7 +1647,7 @@ function settingsHTML() {
   DB.staff.forEach(function (s) {
     h += '<button class="row" data-act="edit-staff" data-id="' + s.id + '"><span class="av">' + initials(s.name) + '</span>' +
       '<span class="row-main"><span class="row-name" style="font-size:15px">' + esc(s.name) + '</span>' +
-      '<span class="row-sub">Patch ' + s.patchPct + '% &middot; Salon ' + s.salonPct + '% &middot; Sell ' + s.sellPct + '%</span></span>' +
+      '<span class="row-sub">' + (s.role === 'owner' ? 'Owner &middot; no commission' : 'Patch ' + s.patchPct + '% &middot; Salon ' + s.salonPct + '% &middot; Sell ' + s.sellPct + '%') + '</span></span>' +
       '<span class="chev">&rsaquo;</span></button>';
   });
   h += '</div></div>';
