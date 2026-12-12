@@ -1593,6 +1593,8 @@ function settingsHTML() {
     '<span class="row-sub">Add to home screen</span></span><span class="chev">&rsaquo;</span></button>' +
     '<button class="row" data-act="backup"><span class="row-main"><span class="row-name" style="font-size:15px">Backup copy</span>' +
     '<span class="row-sub">Copy all data as text</span></span><span class="chev">&rsaquo;</span></button>' +
+    '<button class="row" data-act="restore"><span class="row-main"><span class="row-name" style="font-size:15px">Restore backup</span>' +
+    '<span class="row-sub">Paste a backup text to bring data back</span></span><span class="chev">&rsaquo;</span></button>' +
     '<button class="row" data-act="reset"><span class="row-main"><span class="row-name" style="font-size:15px;color:var(--red)">Clear all data</span>' +
     '<span class="row-sub">' + DB.customers.length + ' customers &middot; ' + DB.bills.length + ' bills</span></span><span class="chev">&rsaquo;</span></button>' +
     '</div></div>';
@@ -2146,7 +2148,50 @@ var ACTIONS = {
     if (UI.inst) { UI.inst.prompt(); UI.inst = null; }
     else toast('Chrome menu (3 dots) > Add to Home screen');
   },
-  backup: function () { copyText(JSON.stringify(DB), 'Backup copied - paste it somewhere safe'); },
+  backup: function () {
+    var txt = JSON.stringify(DB);
+    openSheet('<div class="sheet-title">Backup copy</div>' +
+      '<div class="tiny muted" style="margin-bottom:12px">Copy this text and keep it somewhere safe (WhatsApp to yourself, or Notes). Paste it back with Restore backup if you change phone or reinstall.</div>' +
+      '<div class="field"><textarea id="bk-text" rows="7" readonly style="font-size:12px;font-family:monospace">' + esc(txt) + '</textarea></div>' +
+      '<button class="btn btn-gold btn-full" data-act="copy-backup">Copy text</button>' +
+      '<div class="spacer"></div><button class="btn btn-full" data-act="close-sheet">Done</button>');
+  },
+  'copy-backup': function () {
+    var el = $id('bk-text');
+    if (el) { el.focus(); el.select(); }
+    copyText(el ? el.value : '', 'Backup copied');
+  },
+  restore: function () {
+    openSheet('<div class="sheet-title">Restore backup</div>' +
+      '<div class="tiny muted" style="margin-bottom:12px">Paste the backup text here. This replaces everything in the app right now.</div>' +
+      '<div class="field"><textarea id="rs-text" rows="7" placeholder="Paste backup text" style="font-size:12px;font-family:monospace"></textarea></div>' +
+      '<button class="btn btn-gold btn-full" data-act="do-restore">Restore this backup</button>' +
+      '<div class="spacer"></div><button class="btn btn-full" data-act="close-sheet">Cancel</button>');
+  },
+  'do-restore': function () {
+    var el = $id('rs-text');
+    var raw = el ? el.value : '';
+    var obj = null;
+    try { obj = JSON.parse(raw); } catch (e) { obj = null; }
+    if (!obj || typeof obj !== 'object' || !obj.customers || !obj.bills) { toast('That does not look like a backup text'); return; }
+    var custN = obj.customers.length, billN = obj.bills.length;
+    askConfirm({
+      title: 'Replace all data?',
+      body: 'This puts back ' + custN + ' customers and ' + billN + ' bills from the backup and replaces what is in the app now. This cannot be undone.',
+      ok: 'Restore backup',
+      run: function () {
+        DB = obj;
+        DB.v = DB.v || 1;
+        DB.subscriptions = DB.subscriptions || [];
+        DB.photos = DB.photos || {};
+        save();
+        HIST = [];
+        UI.bill = null;
+        go('home');
+        toast('Backup restored');
+      }
+    });
+  },
   reset: function () {
     openSheet('<div class="sheet-title">Clear all data?</div>' +
       '<div class="tiny muted" style="margin-bottom:16px">' + DB.customers.length + ' customers and ' + DB.bills.length + ' bills will be deleted. Take a backup first if you need it.</div>' +
