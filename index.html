@@ -344,6 +344,9 @@ b, strong, .big-num, .v, .row-amt, .val { font-variant-numeric: tabular-nums; }
 .receipt-hd .rlogo { width: 40px; height: 40px; border-radius: 12px; background: #fff; border: 1px solid var(--line); padding: 3px; object-fit: contain; }
 .receipt-hd .rname { font-size: 15.5px; font-weight: 800; letter-spacing: -0.01em; }
 
+/* ---------- danger button ---------- */
+.btn-danger { background: var(--red); color: #fff; border: 0; box-shadow: 0 6px 16px rgba(168, 69, 42, 0.2); }
+
 </style>
 </head>
 <body>
@@ -482,6 +485,29 @@ function staffName(id) {
   return s ? s.name : '-';
 }
 function cust(id) { return DB.customers.filter(function (c) { return c.id === id; })[0] || null; }
+function askConfirm(o) {
+  UI.confirm = o;
+  openSheet('<div class="sheet-title">' + esc(o.title) + '</div>' +
+    '<div class="tiny muted" style="margin-bottom:18px;line-height:1.55">' + esc(o.body) + '</div>' +
+    '<button class="btn btn-danger btn-full" data-act="confirm-yes">' + esc(o.ok || 'Delete') + '</button>' +
+    '<div class="spacer"></div><button class="btn btn-full" data-act="close-sheet">Cancel</button>');
+}
+function recalcPatchDue(cid) {
+  var c = cust(cid);
+  if (!c) return;
+  var list = customerBills(cid).filter(function (b) { return b.hasPatch; });
+  list.sort(function (a, b) { return a.date < b.date ? 1 : -1; });
+  if (!list.length) { c.patchDue = ''; return; }
+  var days = 0;
+  list[0].items.forEach(function (i) {
+    if (i.kind !== 'service' || i.cat !== 'patch') return;
+    var sv = DB.services.filter(function (x) { return x.id === i.refId; })[0];
+    if (sv && sv.dueDays) days = Math.max(days, sv.dueDays);
+  });
+  if (!days) days = 30;
+  var d = parseD(list[0].date); d.setDate(d.getDate() + days);
+  c.patchDue = isoOf(d);
+}
 function billNo(b) { return 'SA-' + String(b.no).padStart(4, '0'); }
 
 /* ---------------- icons ---------------- */
@@ -498,7 +524,9 @@ var IC = {
   phone: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 3.5h3l1.5 4-2 1.5a11 11 0 0 0 6 6l1.5-2 4 1.5v3a2 2 0 0 1-2.2 2A17 17 0 0 1 4.5 5.7 2 2 0 0 1 6.5 3.5Z"/></svg>',
   wa: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 11.8a8.5 8.5 0 0 1-12.6 7.5L3.5 20.5l1.3-4.3a8.5 8.5 0 1 1 15.7-4.4Z"/><path d="M9 9.2c.3 2.4 2.4 4.5 4.8 4.8l1-1.3 1.7.8c-.2 1.3-1.3 1.7-2.4 1.5A8.3 8.3 0 0 1 8 10.2c-.2-1.1.2-2.2 1.5-2.4l.8 1.7L9 9.2Z"/></svg>',
   camera: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5h3l1.5-2h8l1.5 2h3v11h-17z"/><circle cx="12" cy="13.5" r="3.4"/></svg>',
-  check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 6.5"/></svg>'
+  check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 6.5"/></svg>',
+  pencil: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4l10-10-4-4L4 16v4Z"/><path d="m14.5 5.5 4 4"/></svg>',
+  trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/><path d="M10 11v5M14 11v5"/></svg>'
 };
 
 /* ---------------- toast + sheet ---------------- */
@@ -727,6 +755,7 @@ function customerHTML(id) {
     '<button class="back" data-act="back">' + IC.back + '</button>' +
     '<div class="bar-txt"><div class="bar-title">' + esc(c.name) + '</div>' +
     '<div class="bar-sub">' + esc(c.phone || 'no number') + '</div></div>' +
+    '<button class="icon-btn" data-act="edit-cust" data-id="' + c.id + '" aria-label="Edit customer">' + IC.pencil + '</button>' +
     (c.phone ? '<button class="icon-btn" data-act="call" data-phone="' + esc(c.phone) + '">' + IC.phone + '</button>' : '') +
     (c.phone ? '<button class="icon-btn" data-act="wa-cust" data-id="' + c.id + '">' + IC.wa + '</button>' : '') +
     '</div>';
@@ -829,8 +858,8 @@ function billHTML() {
   var c = d.customerId ? cust(d.customerId) : null;
   var h = '<div class="bar">' +
     '<button class="back" data-act="back">' + IC.back + '</button>' +
-    '<div class="bar-txt"><div class="bar-title">New bill</div>' +
-    '<div class="bar-sub">Services + products in one bill</div></div></div>';
+    '<div class="bar-txt"><div class="bar-title">' + (d.id ? 'Edit bill' : 'New bill') + '</div>' +
+    '<div class="bar-sub">' + (d.id ? 'Change items, payment or discount' : 'Services + products in one bill') + '</div></div></div>';
 
   h += '<div class="wrap">';
   if (c) {
@@ -915,7 +944,8 @@ function billHTML() {
 
   var ready = d.customerId && d.items.length > 0;
   h += '<div class="foot"><div style="flex:1"><div class="k">Total</div><div class="v">' + money(draftTotal()) + '</div></div>' +
-    '<button class="btn btn-gold" data-act="savebill"' + (ready ? '' : ' disabled') + '>Save bill</button></div>';
+    (d.id ? '<button class="btn" style="color:var(--red);border-color:rgba(168,69,42,.35)" data-act="del-bill" data-id="' + d.id + '">Delete</button>' : '') +
+    '<button class="btn btn-gold" data-act="savebill"' + (ready ? '' : ' disabled') + '>' + (d.id ? 'Save changes' : 'Save bill') + '</button></div>';
   return h;
 }
 
@@ -923,6 +953,39 @@ function saveBill() {
   var d = billDraft();
   if (!d.customerId || !d.items.length) { toast('Pick a customer and one item'); return; }
   var c = cust(d.customerId);
+  if (d.id) {
+    var eb = DB.bills.filter(function (x) { return x.id === d.id; })[0];
+    if (!eb) { toast('Bill not found'); return; }
+    eb.items.forEach(function (i) {
+      if (i.kind !== 'product') return;
+      var op = DB.products.filter(function (x) { return x.id === i.refId; })[0];
+      if (op) op.qty += i.qty;
+    });
+    d.items.forEach(function (i) {
+      if (i.kind !== 'product') return;
+      var np = DB.products.filter(function (x) { return x.id === i.refId; })[0];
+      if (np) np.qty = Math.max(0, np.qty - i.qty);
+    });
+    var oldPack = eb.packSubId || '';
+    if (oldPack && oldPack !== d.packSubId) {
+      var ops = subById(oldPack);
+      if (ops && ops.used > 0) ops.used -= 1;
+    }
+    if (d.packSubId && d.packSubId !== oldPack) {
+      var nps = subById(d.packSubId);
+      if (nps && subLeft(nps) > 0) nps.used = Math.min(nps.visits, nps.used + 1);
+    }
+    eb.customerId = d.customerId;
+    eb.items = d.items.map(function (i) { return { kind: i.kind, refId: i.refId, name: i.name, price: i.price, qty: i.qty, cat: i.cat, pack: i.pack || false }; });
+    eb.servedBy = d.servedBy;
+    eb.mode = d.mode;
+    eb.discount = d.discount || 0;
+    eb.packSubId = d.packSubId || '';
+    eb.hasPatch = d.items.some(function (i) { return i.kind === 'service' && i.cat === 'patch'; });
+    recalcPatchDue(eb.customerId);
+    if (save()) { UI.bill = null; go('saved', eb.id); toast('Bill updated'); }
+    return;
+  }
   var no = 1 + Math.max(0, Math.max.apply(null, DB.bills.map(function (b) { return b.no || 0; }).concat([0])));
   var hasPatch = d.items.some(function (i) { return i.kind === 'service' && i.cat === 'patch'; });
   var bill = {
@@ -989,7 +1052,9 @@ function savedHTML(id) {
 
   h += '<div style="margin-top:14px;display:grid;gap:10px">' +
     '<button class="btn btn-gold btn-full" data-act="wa-bill" data-id="' + b.id + '">' + 'Send on WhatsApp' + '</button>' +
+    '<button class="btn btn-full" data-act="edit-bill" data-id="' + b.id + '">Edit this bill</button>' +
     '<button class="btn btn-full" data-act="newbill-cust" data-id="' + b.customerId + '">New bill for this customer</button>' +
+    '<button class="btn btn-full" style="color:var(--red);border-color:rgba(168,69,42,.35)" data-act="del-bill" data-id="' + b.id + '">Delete this bill</button>' +
     '<button class="btn btn-full" data-act="home">Home</button></div>';
 
   if (prev.length) {
@@ -1004,6 +1069,113 @@ function savedHTML(id) {
   }
   h += '<div style="height:26px"></div></div>';
   return h;
+}
+
+/* ---------------- edit + delete ---------------- */
+function editBill(id) {
+  var b = DB.bills.filter(function (x) { return x.id === id; })[0];
+  if (!b) { toast('Bill not found'); return; }
+  UI.bill = {
+    id: b.id,
+    customerId: b.customerId,
+    items: b.items.map(function (i) { return { kind: i.kind, refId: i.refId, name: i.name, price: i.price, qty: i.qty, cat: i.cat, pack: i.pack || false }; }),
+    servedBy: b.servedBy,
+    mode: b.mode,
+    discount: b.discount || 0,
+    packSubId: b.packSubId || ''
+  };
+  go('bill');
+}
+function deleteBill(id) {
+  var b = DB.bills.filter(function (x) { return x.id === id; })[0];
+  if (!b) return;
+  var c = cust(b.customerId);
+  var bits = [];
+  if (b.date === todayISO()) bits.push("today's collection");
+  bits.push('the report');
+  if (c) bits.push(c.name + "'s total paid");
+  var body = money(billTotal(b)) + ' comes off ' + bits.join(', ') + '. The items go back into stock.';
+  if (b.packSubId) body += ' The pack visit goes back on the pack.';
+  if (billDue(b) > 0) body += ' His payment due drops by ' + money(billDue(b)) + '.';
+  body += ' This cannot be undone.';
+  askConfirm({
+    title: 'Delete bill ' + billNo(b) + '?',
+    body: body,
+    ok: 'Delete bill',
+    run: function () {
+      DB.bills = DB.bills.filter(function (x) { return x.id !== id; });
+      b.items.forEach(function (i) {
+        if (i.kind !== 'product') return;
+        var p = DB.products.filter(function (x) { return x.id === i.refId; })[0];
+        if (p) p.qty += i.qty;
+      });
+      if (b.packSubId) {
+        var ps = subById(b.packSubId);
+        if (ps && ps.used > 0) ps.used -= 1;
+      }
+      if (b.customerId) recalcPatchDue(b.customerId);
+      save();
+      if (b.customerId && cust(b.customerId)) go('customer', b.customerId);
+      else go('home');
+      toast('Bill deleted');
+    }
+  });
+}
+function deleteCustomer(cid) {
+  var c = cust(cid);
+  if (!c) return;
+  var bills = customerBills(cid);
+  var paid = customerPaid(cid);
+  var subs = subsOf(cid);
+  var body = bills.length + ' visit' + (bills.length === 1 ? '' : 's') + ' and ' + money(paid) + ' collected are deleted with him, along with ' +
+    (subs.length ? subs.length + ' pack' + (subs.length === 1 ? '' : 's') + ' and ' : '') + 'his photos and payment history. ' +
+    "Today's collection and the report drop by anything he paid today. This cannot be undone.";
+  askConfirm({
+    title: 'Delete ' + c.name + '?',
+    body: body,
+    ok: 'Delete customer',
+    run: function () {
+      DB.bills = DB.bills.filter(function (b) { return b.customerId !== cid; });
+      DB.payments = DB.payments.filter(function (p) { return p.customerId !== cid; });
+      DB.subscriptions = DB.subscriptions.filter(function (x) { return x.customerId !== cid; });
+      if (DB.photos) delete DB.photos[cid];
+      DB.customers = DB.customers.filter(function (x) { return x.id !== cid; });
+      save();
+      HIST = [];
+      go('customers');
+      toast('Customer deleted');
+    }
+  });
+}
+function sheetEditCustomer(cid) {
+  var c = cust(cid);
+  if (!c) return;
+  openSheet('<div class="sheet-title">Edit customer</div>' +
+    '<div class="field"><label>Name</label><input id="ec-name" value="' + esc(c.name) + '"></div>' +
+    '<div class="field"><label>Mobile</label><input id="ec-phone" inputmode="numeric" value="' + esc(c.phone || '') + '"></div>' +
+    '<div class="field"><label>Type</label><select id="ec-type"><option value="patch"' + (c.type === 'patch' ? ' selected' : '') + '>Patch</option><option value="salon"' + (c.type === 'salon' ? ' selected' : '') + '>Salon</option></select></div>' +
+    '<div class="field"><label>Patch size</label><input id="ec-size" value="' + esc(c.patchSize || '') + '" placeholder="e.g. French lace 8x10"></div>' +
+    '<div class="field"><label>Patch due date</label><input id="ec-due" type="date" value="' + (c.patchDue || '') + '"></div>' +
+    '<div class="field"><label>Note</label><input id="ec-note" value="' + esc(c.note || '') + '" placeholder="e.g. patch loose, more glue next time"></div>' +
+    '<button class="btn btn-gold btn-full" data-act="save-edit-customer" data-id="' + c.id + '">Save changes</button>' +
+    '<div class="spacer"></div><button class="btn btn-full" style="color:var(--red);border-color:rgba(168,69,42,.35)" data-act="del-cust" data-id="' + c.id + '">Delete this customer</button>' +
+    '<div class="spacer"></div><button class="btn btn-full" data-act="close-sheet">Cancel</button>');
+}
+function saveEditCustomer(cid) {
+  var c = cust(cid);
+  if (!c) return;
+  var name = ($id('ec-name').value || '').trim();
+  if (!name) { toast('Enter a name'); return; }
+  c.name = name;
+  c.phone = ($id('ec-phone').value || '').replace(/\D/g, '').slice(-10);
+  c.type = $id('ec-type').value;
+  c.patchSize = ($id('ec-size').value || '').trim();
+  c.patchDue = $id('ec-due').value || '';
+  c.note = ($id('ec-note').value || '').trim();
+  save();
+  closeSheet();
+  render();
+  toast('Customer updated');
 }
 
 /* ---------------- subscriptions ---------------- */
@@ -1324,9 +1496,9 @@ function stockHTML() {
   if (!list.length) h += '<div class="empty">No items yet. Tap + Add stock.</div>';
   list.forEach(function (p) {
     var isLow = p.qty <= p.low;
-    h += '<div class="row"><span class="row-main"><span class="row-name" style="font-size:15px">' + esc(p.name) +
+    h += '<div class="row"><button class="row-main" style="text-align:left" data-act="edit-product" data-id="' + p.id + '"><span class="row-name" style="font-size:15px">' + esc(p.name) +
       (isLow ? ' <span class="badge amber" style="font-size:10px;padding:3px 8px;margin-left:6px">LOW</span>' : '') + '</span>' +
-      '<span class="row-sub">' + money(p.price) + ' each</span></span>' +
+      '<span class="row-sub">' + money(p.price) + ' each &middot; tap to edit</span></button>' +
       '<span class="row-right" style="display:flex;align-items:center;gap:10px">' +
       '<button class="btn btn-sm" style="padding:6px 11px" data-act="stock-" data-id="' + p.id + '">&minus;</button>' +
       '<span style="text-align:right"><span class="qty-big" style="color:' + (isLow ? 'var(--amber)' : 'var(--ink)') + '">' + p.qty + '</span>' +
@@ -1490,13 +1662,16 @@ function sheetExpense() {
     '<button class="btn btn-gold btn-full" data-act="save-expense">Save expense</button>' +
     '<div class="spacer"></div><button class="btn btn-full" data-act="close-sheet">Cancel</button>');
 }
-function sheetProduct() {
-  openSheet('<div class="sheet-title">Add stock</div>' +
-    '<div class="field"><label>Item name</label><input id="pd-name" placeholder="e.g. Black tape"></div>' +
-    '<div class="field"><label>Sell price</label><input id="pd-price" inputmode="numeric" placeholder="0"></div>' +
-    '<div class="field"><label>Quantity</label><input id="pd-qty" inputmode="numeric" placeholder="0"></div>' +
-    '<div class="field"><label>Low stock alert at</label><input id="pd-low" inputmode="numeric" placeholder="4"></div>' +
-    '<button class="btn btn-gold btn-full" data-act="save-product">Save item</button>' +
+function sheetProduct(pid) {
+  var p = pid ? DB.products.filter(function (x) { return x.id === pid; })[0] : { id: '', name: '', price: 0, qty: 0, low: 4 };
+  if (!p) return;
+  openSheet('<div class="sheet-title">' + (pid ? 'Edit stock item' : 'Add stock') + '</div>' +
+    '<div class="field"><label>Item name</label><input id="pd-name" placeholder="e.g. Black tape" value="' + esc(p.name) + '"></div>' +
+    '<div class="field"><label>Sell price</label><input id="pd-price" inputmode="numeric" placeholder="0" value="' + (pid ? p.price : '') + '"></div>' +
+    '<div class="field"><label>Quantity</label><input id="pd-qty" inputmode="numeric" placeholder="0" value="' + (pid ? p.qty : '') + '"></div>' +
+    '<div class="field"><label>Low stock alert at</label><input id="pd-low" inputmode="numeric" placeholder="4" value="' + (pid ? p.low : 4) + '"></div>' +
+    '<button class="btn btn-gold btn-full" data-act="save-product" data-id="' + p.id + '">' + (pid ? 'Save changes' : 'Save item') + '</button>' +
+    (pid ? '<div class="spacer"></div><button class="btn btn-full" style="color:var(--red);border-color:rgba(168,69,42,.35)" data-act="del-product" data-id="' + p.id + '">Delete item</button>' : '') +
     '<div class="spacer"></div><button class="btn btn-full" data-act="close-sheet">Cancel</button>');
 }
 function sheetAdvance() {
@@ -1527,6 +1702,7 @@ function sheetService(serviceId) {
     '<div class="field"><label>Type</label><select id="sv-cat"><option value="patch"' + (s.cat === 'patch' ? ' selected' : '') + '>Patch</option><option value="salon"' + (s.cat === 'salon' ? ' selected' : '') + '>Salon</option></select></div>' +
     '<div class="field"><label>Next patch due after (days)</label><input id="sv-days" inputmode="numeric" value="' + (s.dueDays || 0) + '"></div>' +
     '<button class="btn btn-gold btn-full" data-act="save-service" data-id="' + s.id + '">Save</button>' +
+    (serviceId ? '<div class="spacer"></div><button class="btn btn-full" style="color:var(--red);border-color:rgba(168,69,42,.35)" data-act="del-service" data-id="' + s.id + '">Delete service</button>' : '') +
     '<div class="spacer"></div><button class="btn btn-full" data-act="close-sheet">Cancel</button>');
 }
 function sheetStaffDetail(staffId) {
@@ -1773,6 +1949,44 @@ var ACTIONS = {
     render();
   },
   savebill: function () { saveBill(); },
+  'edit-bill': function (el) { editBill(el.dataset.id); },
+  'del-bill': function (el) { deleteBill(el.dataset.id); },
+  'edit-cust': function (el) { sheetEditCustomer(el.dataset.id); },
+  'save-edit-customer': function (el) { saveEditCustomer(el.dataset.id); },
+  'del-cust': function (el) { deleteCustomer(el.dataset.id); },
+  'edit-product': function (el) { sheetProduct(el.dataset.id); },
+  'del-product': function (el) {
+    var p = DB.products.filter(function (x) { return x.id === el.dataset.id; })[0];
+    if (!p) return;
+    askConfirm({
+      title: 'Delete ' + p.name + '?',
+      body: 'This stock item is removed from the list. Bills that already sold it keep their history. This cannot be undone.',
+      ok: 'Delete item',
+      run: function () {
+        DB.products = DB.products.filter(function (x) { return x.id !== p.id; });
+        save(); closeSheet(); render(); toast('Item deleted');
+      }
+    });
+  },
+  'del-service': function (el) {
+    var sv = DB.services.filter(function (x) { return x.id === el.dataset.id; })[0];
+    if (!sv) return;
+    askConfirm({
+      title: 'Delete ' + sv.name + '?',
+      body: 'This service disappears from the bill screen. Old bills keep their history. This cannot be undone.',
+      ok: 'Delete service',
+      run: function () {
+        DB.services = DB.services.filter(function (x) { return x.id !== sv.id; });
+        save(); closeSheet(); render(); toast('Service deleted');
+      }
+    });
+  },
+  'confirm-yes': function () {
+    var c = UI.confirm;
+    UI.confirm = null;
+    if (c && c.run) { closeSheet(); c.run(); }
+    else closeSheet();
+  },
   'sell-sub': function () { UI.sell = { customerId: '', planId: PLANS[0].id, startDate: todayISO(), mode: 'cash' }; sheetSellSub(); },
   'pick-sub-cust': function () { sheetPickCustomer('sub'); },
   'choose-sub-cust': function (el) { if (!UI.sell) UI.sell = { customerId: '', planId: PLANS[0].id, startDate: todayISO(), mode: 'cash' }; UI.sell.customerId = el.dataset.id; closeSheet(); sheetSellSub(); },
@@ -1826,9 +2040,20 @@ var ACTIONS = {
     p.qty = Math.max(0, p.qty - 1); save(); render();
   },
   'add-product': function () { sheetProduct(); },
-  'save-product': function () {
+  'save-product': function (el) {
     var name = ($id('pd-name').value || '').trim();
     if (!name) { toast('Enter the item name'); return; }
+    if (el.dataset.id) {
+      var ep = DB.products.filter(function (x) { return x.id === el.dataset.id; })[0];
+      if (ep) {
+        ep.name = name;
+        ep.price = Number(($id('pd-price').value || '').replace(/\D/g, '')) || 0;
+        ep.qty = Number(($id('pd-qty').value || '').replace(/\D/g, '')) || 0;
+        ep.low = Number(($id('pd-low').value || '').replace(/\D/g, '')) || 3;
+      }
+      save(); closeSheet(); render(); toast('Item updated');
+      return;
+    }
     DB.products.push({
       id: uid('pr'), name: name,
       price: Number(($id('pd-price').value || '').replace(/\D/g, '')) || 0,
@@ -1978,4 +2203,4 @@ if ('serviceWorker' in navigator) {
 
 </script>
 </body>
-    </html>
+  </html>
