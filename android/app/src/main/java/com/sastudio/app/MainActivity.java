@@ -1,6 +1,7 @@
 package com.sastudio.app;
 
 import android.Manifest;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
@@ -21,6 +22,7 @@ import androidx.core.content.FileProvider;
 import androidx.webkit.WebViewAssetLoader;
 
 import java.io.File;
+import java.util.Locale;
 
 public class MainActivity extends AppCompatActivity {
 
@@ -49,6 +51,17 @@ public class MainActivity extends AppCompatActivity {
         web.getSettings().setUserAgentString(web.getSettings().getUserAgentString() + " SAStudioApp/1.0");
 
         web.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                return routeNavigation(request.getUrl(), request.isForMainFrame());
+            }
+
+            @Override
+            @SuppressWarnings("deprecation")
+            public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                return routeNavigation(Uri.parse(url), true);
+            }
+
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 return loader.shouldInterceptRequest(request.getUrl());
@@ -79,6 +92,68 @@ public class MainActivity extends AppCompatActivity {
 
         setContentView(web);
         web.loadUrl("https://aadilahmad14154-oss.github.io/sa-studio/");
+    }
+
+    private boolean routeNavigation(Uri uri, boolean mainFrame) {
+        String scheme = uri.getScheme();
+        if (scheme == null) return true;
+        scheme = scheme.toLowerCase(Locale.ROOT);
+        boolean webLink = "https".equals(scheme) || "http".equals(scheme);
+        boolean whatsAppLink = webLink && "wa.me".equalsIgnoreCase(uri.getHost());
+        if (webLink && !whatsAppLink) return false;
+        if (!mainFrame) return true;
+
+        Uri target = uri.normalizeScheme();
+        switch (scheme) {
+            case "tel":
+                openExternal(new Intent(Intent.ACTION_DIAL, target), "No phone app is available.");
+                break;
+            case "sms":
+            case "smsto":
+            case "mailto":
+                openExternal(new Intent(Intent.ACTION_SENDTO, target), "No app can open this link.");
+                break;
+            case "upi":
+                openExternal(new Intent(Intent.ACTION_VIEW, target).addCategory(Intent.CATEGORY_BROWSABLE),
+                        "No UPI app is available.");
+                break;
+            case "whatsapp":
+                openExternal(new Intent(Intent.ACTION_VIEW, target).addCategory(Intent.CATEGORY_BROWSABLE),
+                        "WhatsApp is not available on this device.");
+                break;
+            case "https":
+            case "http":
+                // Send the same number and draft to WhatsApp without letting its redirect enter the WebView.
+                String path = uri.getPath();
+                String phone = path == null ? "" : path.replaceFirst("^/", "");
+                if (phone.isEmpty() || phone.matches("[0-9]{7,15}")) {
+                    Uri.Builder draft = Uri.parse("whatsapp://send").buildUpon();
+                    if (!phone.isEmpty()) draft.appendQueryParameter("phone", phone);
+                    String text = uri.getQueryParameter("text");
+                    if (text != null) draft.appendQueryParameter("text", text);
+                    if (openExternal(new Intent(Intent.ACTION_VIEW, draft.build())
+                            .addCategory(Intent.CATEGORY_BROWSABLE), null)) break;
+                }
+                openExternal(new Intent(Intent.ACTION_VIEW, target).addCategory(Intent.CATEGORY_BROWSABLE),
+                        "No browser is available to open WhatsApp.");
+                break;
+            default:
+                // Do not open arbitrary schemes or parse externally supplied intent: URLs.
+                break;
+        }
+        return true;
+    }
+
+    private boolean openExternal(Intent intent, String unavailableMessage) {
+        try {
+            startActivity(intent);
+            return true;
+        } catch (ActivityNotFoundException | SecurityException e) {
+            if (unavailableMessage != null) {
+                Toast.makeText(this, unavailableMessage, Toast.LENGTH_SHORT).show();
+            }
+            return false;
+        }
     }
 
     private void openChooser(boolean withCamera) {
